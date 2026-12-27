@@ -14,6 +14,13 @@ $RECYCLE.BIN/
 .directory
 *~
 
+# Node / build
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+
 # IDE / editor files
 .idea/
 *.iml

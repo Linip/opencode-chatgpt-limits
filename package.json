@@ -1,0 +1,46 @@
+{
+  "name": "chatgpt-limits-plugin",
+  "version": "0.1.0",
+  "description": "OpenAI (ChatGPT) profile limits in the OpenCode TUI and OpenCode Desktop GUI",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.tsx",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "src",
+    "gui",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "opencode": "^2.6.0"
+  },
+  "scripts": {
+    "postinstall": "node scripts/link-self.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p gui/tsconfig.json",
+    "test": "bun test",
+    "check": "npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.6.7"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  },
+  "devDependencies": {
+    "@opencode/theme": "2.6.7",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
+    "@types/bun": "1.4.3",
+    "@types/node": "24.12.2",
+    "solid-js": "1.9.17",
+    "typescript": "^5.9.3"
+  }
+}
