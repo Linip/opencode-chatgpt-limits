@@ -116,6 +116,7 @@ export interface ProfileView {
 export interface GuiOptions {
   readonly refreshIntervalMs: number
   readonly showDraftPanel: boolean
+  readonly showSessionHeader: boolean
   readonly thresholds: MeterThresholds
   readonly integrationId: string
 }

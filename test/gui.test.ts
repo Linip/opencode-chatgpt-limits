@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   DEFAULT_THRESHOLDS,
+  activePillProfile,
   buildProfileView,
   compactError,
   describeWindowDuration,
@@ -11,10 +12,13 @@ import {
   formatCountdownVerbose,
   formatResetLocal,
   formatUpdatedAt,
+  isOpenAIProvider,
   isTransientStartupError,
   normalizeGuiOptions,
   normalizeThresholds,
+  pillHelpText,
   planLabel,
+  profileSummary,
   progressTone,
   resetRelative,
   toneToken,
@@ -93,6 +97,7 @@ describe("GUI options", () => {
     expect(normalizeGuiOptions(undefined)).toEqual({
       refreshIntervalMs: 60_000,
       showDraftPanel: true,
+      showSessionHeader: true,
       thresholds: DEFAULT_THRESHOLDS,
       integrationId: "openai",
     })
@@ -103,6 +108,7 @@ describe("GUI options", () => {
       normalizeGuiOptions({
         refreshIntervalMs: 1_000_000,
         showDraftPanel: false,
+        showSessionHeader: false,
         warningAt: 50,
         dangerAt: 80,
         integrationId: "  my-openai  ",
@@ -110,12 +116,16 @@ describe("GUI options", () => {
     ).toEqual({
       refreshIntervalMs: 600_000,
       showDraftPanel: false,
+      showSessionHeader: false,
       thresholds: { warningAt: 50, dangerAt: 80 },
       integrationId: "my-openai",
     })
     expect(normalizeGuiOptions({ refreshIntervalMs: 5 }).refreshIntervalMs).toBe(10_000)
     expect(normalizeGuiOptions({ refreshIntervalMs: "fast" }).refreshIntervalMs).toBe(60_000)
     expect(normalizeGuiOptions({ showDraftPanel: null }).showDraftPanel).toBe(true)
+    expect(normalizeGuiOptions({ showSessionHeader: null }).showSessionHeader).toBe(true)
+    expect(normalizeGuiOptions({ showTitlebar: false }).showSessionHeader).toBe(false)
+    expect(normalizeGuiOptions({ showTitlebar: null }).showSessionHeader).toBe(true)
     expect(normalizeGuiOptions({ warningAt: "x", dangerAt: Number.NaN }).thresholds).toEqual(DEFAULT_THRESHOLDS)
     expect(normalizeGuiOptions({ warningAt: 80, dangerAt: 60 }).thresholds).toEqual({ warningAt: 80, dangerAt: 80 })
     expect(normalizeGuiOptions({ warningAt: -5, dangerAt: 500 }).thresholds).toEqual({ warningAt: 0, dangerAt: 100 })
@@ -217,6 +227,46 @@ describe("GUI formatting", () => {
     expect(view.windows[0]!.percentText).toBe("12%")
     expect(view.creditsSummary).toBe("есть")
     expect(view.spendControl).toBeNull()
+  })
+
+  test("session header pill only appears for the openai provider", () => {
+    expect(isOpenAIProvider("openai")).toBe(true)
+    expect(isOpenAIProvider("opencode-go")).toBe(false)
+    expect(isOpenAIProvider("anthropic")).toBe(false)
+    expect(isOpenAIProvider("")).toBe(false)
+    expect(isOpenAIProvider(null)).toBe(false)
+    expect(isOpenAIProvider(undefined)).toBe(false)
+  })
+
+  test("session header pill uses only the active profile and never falls back", () => {
+    const work = buildProfileView(SNAPSHOT.profiles[0] as never, NOW, DEFAULT_THRESHOLDS)
+    const personal = buildProfileView(SNAPSHOT.profiles[1] as never, NOW, DEFAULT_THRESHOLDS)
+    // Active profile is unsupported: no fallback to Work, so the pill shows a warning.
+    expect(activePillProfile([personal, work])?.profile.label).toBe("Personal")
+    expect(activePillProfile([personal, work])?.windows).toHaveLength(0)
+    expect(activePillProfile([work])).toBeUndefined()
+
+    const activeWork = { ...work, profile: { ...work.profile, active: true } }
+    const inactiveTight = {
+      ...work,
+      profile: { ...work.profile, id: "cred_tight", label: "Tight", active: false },
+      windows: [{ ...work.windows[0]!, percent: 95, percentText: "95%", remaining: 5, remainingText: "5%", tone: "danger" as const }],
+    }
+    expect(activePillProfile([inactiveTight, activeWork])?.profile.label).toBe("Work")
+    expect(activePillProfile([inactiveTight, { ...work, profile: { ...work.profile, active: false } }])).toBeUndefined()
+    expect(activePillProfile([])).toBeUndefined()
+  })
+
+  test("session header pill help describes only the active profile", () => {
+    const work = buildProfileView(SNAPSHOT.profiles[0] as never, NOW, DEFAULT_THRESHOLDS)
+    const personal = buildProfileView(SNAPSHOT.profiles[1] as never, NOW, DEFAULT_THRESHOLDS)
+    expect(profileSummary(work)).toBe("Work (Team) — 5ч осталось 88%, нед осталось 28%")
+    expect(profileSummary(personal)).toBe("Personal — лимиты недоступны")
+    expect(pillHelpText(work)).toBe("OpenAI: Work (Team) — 5ч осталось 88%, нед осталось 28%")
+    expect(pillHelpText(personal)).toBe("OpenAI: Personal — лимиты недоступны")
+    expect(pillHelpText(personal, "таймаут")).toBe("OpenAI: Personal — лимиты недоступны · ошибка обновления: таймаут")
+    expect(pillHelpText(undefined, undefined, true)).toBe("OpenAI: нет активного профиля")
+    expect(pillHelpText(undefined, undefined, false)).toBe("OpenAI не подключён — выполните /connect")
   })
 })
 

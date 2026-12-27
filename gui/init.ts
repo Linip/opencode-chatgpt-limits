@@ -9,9 +9,12 @@ import {
   compactError,
   draftProfileNote,
   draftResetLabel,
+  activePillProfile,
   formatUpdatedAt,
+  isOpenAIProvider,
   isTransientStartupError,
   normalizeGuiOptions,
+  pillHelpText,
   progressTone,
   resetRelative,
   toneToken,
@@ -31,6 +34,14 @@ const RPC_ID = "chatgpt-limits"
 const RPC_METHOD = "get"
 const DIALOG_ID = "limits"
 const TITLEBAR_ICON = "chatgpt-limits:openai"
+// Matches the session header's context usage trigger: 16 pt glyph, 13/440 metric text at 20 pt.
+const HEADER_ICON_SIZE = 16
+const HEADER_TEXT_STYLE = {
+  size: 13,
+  weight: 440,
+  lineHeight: 20,
+  tracking: -0.04,
+} as const
 
 function errorMessage(caught: unknown): string {
   if (caught && typeof caught === "object" && "message" in caught) {
@@ -51,6 +62,7 @@ function profilesCountLabel(count: number): string {
 export default plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
   const Servers = ctx.GetService("Servers")
+  const Composer = ctx.GetService("Composer")
   const Dialog = ctx.GetService("Dialog")
   const options: GuiOptions = normalizeGuiOptions(ctx.options)
 
@@ -193,6 +205,95 @@ export default plugin.defineWindow((ctx) => {
     clearDebounce()
     Dialog.Open(DIALOG_ID, { openedAt: Date.now() })
     void refresh(true)
+  }
+
+  // ---- Session header pill -------------------------------------------------
+
+  function buildPill(view: View): UiNode {
+    const views = profileViews(Date.now())
+    const onPress = view.Handler(() => {
+      openLimits()
+    })
+    const base = {
+      key: "openai-pill",
+      align: "center" as const,
+      gap: 8,
+      h: 28,
+      px: 6,
+      radius: 6,
+      hover: "surface-hover" as const,
+      press: "surface-press" as const,
+      cursor: "pointer" as const,
+      role: "button" as const,
+      onPress,
+    }
+    if (views.length === 0) {
+      if (profiles === null && error) {
+        return ui.row(
+          {
+            ...base,
+            label: "OpenAI: не удалось загрузить лимиты. Открыть подробности",
+            help: pillHelpText(undefined, error.message, false),
+          },
+          [
+            ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
+            ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+          ],
+        )
+      }
+      if (profiles === null) {
+        return ui.row({ ...base, label: "OpenAI: загрузка лимитов", help: "Загрузка лимитов OpenAI…" }, [
+          ui.icon("refresh", { size: HEADER_ICON_SIZE, color: "text-weak", spin: true }),
+          ui.text("…", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+        ])
+      }
+      return ui.row(
+        {
+          ...base,
+          label: "OpenAI: профили не подключены. Открыть лимиты",
+          help: pillHelpText(undefined, error?.message, false),
+        },
+        [
+          ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
+          ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+        ],
+      )
+    }
+
+    const active = activePillProfile(views)
+    const help = pillHelpText(active, error?.message, true)
+    if (!active) {
+      return ui.row({ ...base, label: "OpenAI: нет активного профиля. Открыть подробности", help }, [
+        ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
+        ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+      ])
+    }
+
+    const window = active.windows[0]
+    if (!window) {
+      return ui.row({ ...base, label: "OpenAI: лимиты активного профиля недоступны. Открыть подробности", help }, [
+        ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
+        ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+      ])
+    }
+
+    const focusStale = active.profile.status === "error"
+    const focusLimited = active.windows.some((item) => item.limited)
+    const alert = focusLimited || focusStale || error !== null
+    const label = `OpenAI: осталось ${window.remainingText} (${window.label.toLowerCase()}, профиль ${active.profile.label}). Открыть лимиты`
+    return ui.row({ ...base, label, help }, [
+      alert
+        ? ui.icon("warning", { size: HEADER_ICON_SIZE, tone: focusLimited ? "danger" : "warning" })
+        : ui.icon(TITLEBAR_ICON, { size: HEADER_ICON_SIZE, color: "text-weak" }),
+      ui.text(window.remainingText, { ...HEADER_TEXT_STYLE, color: toneToken(window.tone), tabular: true }),
+    ])
+  }
+
+  function renderPill(view: View, props: SlotPropsMap["session.header"]): UiNode | null {
+    // Read the composer selection outside the memo so the host subscribes to model changes.
+    const model = Composer.Model()
+    if (props.active === false || !isOpenAIProvider(model?.providerId)) return null
+    return view.Memo("openai-session-header", `${changed.Version()}:${clock.Version()}`, () => buildPill(view))!
   }
 
   // ---- New-session draft card ----------------------------------------------
@@ -685,6 +786,16 @@ export default plugin.defineWindow((ctx) => {
       id: "draft-limits",
       at: "new-session.composer.after",
       render: (view) => renderDraft(view),
+    })
+  }
+
+  if (options.showSessionHeader) {
+    // Order 5 places the pill left of the built-in context usage trigger (order 10).
+    ctx.AddSlot({
+      id: "header-pill",
+      at: "session.header",
+      order: 5,
+      render: (view, props) => renderPill(view, props),
     })
   }
 

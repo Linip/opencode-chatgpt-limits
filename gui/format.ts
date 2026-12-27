@@ -15,6 +15,7 @@ import type {
 
 export const CHATGPT_USAGE_LINK = "chatgpt.com/settings/usage"
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+export const OPENAI_PROVIDER_ID = "openai"
 
 export const DEFAULT_THRESHOLDS: MeterThresholds = {
   warningAt: 70,
@@ -372,6 +373,35 @@ export function draftProfileNote(profile: Pick<ProfileSnapshot, "kind" | "status
   }
 }
 
+export function isOpenAIProvider(providerId: string | null | undefined): boolean {
+  return providerId === OPENAI_PROVIDER_ID
+}
+
+/** The compact session-header pill only represents the active OpenAI profile. */
+export function activePillProfile(views: readonly ProfileView[]): ProfileView | undefined {
+  return views.find((view) => view.profile.active)
+}
+
+export function profileSummary(view: ProfileView): string {
+  const profile = view.profile
+  if (profile.status === "unsupported") return `${profile.label} — лимиты недоступны`
+  if (view.windows.length === 0) {
+    return profile.status === "error"
+      ? `${profile.label} — ${compactError(profile.error.code)}`
+      : `${profile.label} — лимиты не указаны`
+  }
+  const type = view.typeLabel ? ` (${view.typeLabel})` : ""
+  const windows = view.windows.map((window) => `${window.shortLabel.toLowerCase()} осталось ${window.remainingText}`).join(", ")
+  const stale = profile.status === "error" ? ", данные устарели" : ""
+  return `${profile.label}${type} — ${windows}${stale}`
+}
+
+export function pillHelpText(active: ProfileView | undefined, errorText?: string, hasProfiles = true): string {
+  if (!active) return hasProfiles ? "OpenAI: нет активного профиля" : "OpenAI не подключён — выполните /connect"
+  const help = `OpenAI: ${profileSummary(active)}`
+  return errorText ? `${help} · ошибка обновления: ${errorText}` : help
+}
+
 export function isTransientStartupError(code: string): boolean {
   return (
     code === "network_error" ||
@@ -410,6 +440,8 @@ export function normalizeGuiOptions(input: unknown): GuiOptions {
   return {
     refreshIntervalMs,
     showDraftPanel: raw.showDraftPanel !== false,
+    // `showTitlebar` is the legacy name of the session-header pill option.
+    showSessionHeader: raw.showSessionHeader !== false && raw.showTitlebar !== false,
     thresholds: normalizeThresholds(raw),
     integrationId:
       typeof raw.integrationId === "string" && raw.integrationId.trim() ? raw.integrationId.trim() : "openai",
