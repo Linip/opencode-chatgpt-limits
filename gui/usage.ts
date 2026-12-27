@@ -1,13 +1,15 @@
-import type {
-  AdditionalLimit,
-  CreditsInfo,
-  LimitsSnapshot,
-  ProfileErrorInfo,
-  ProfileKind,
-  ProfileSnapshot,
-  ProfileStatus,
-  SpendControlInfo,
-  WindowUsage,
+import {
+  normalizeProfileErrorCode,
+  type AdditionalLimit,
+  type CreditsInfo,
+  type LimitsSnapshot,
+  type ProfileErrorCode,
+  type ProfileErrorInfo,
+  type ProfileKind,
+  type ProfileSnapshot,
+  type ProfileStatus,
+  type SpendControlInfo,
+  type WindowUsage,
 } from "./types"
 
 export interface RpcFailureLike {
@@ -113,8 +115,8 @@ function parseProfile(value: unknown): ProfileSnapshot | undefined {
   if (typeof value.id !== "string" || typeof value.label !== "string") return undefined
   if (!KINDS.includes(value.kind as ProfileKind) || !STATUSES.includes(value.status as ProfileStatus)) return undefined
   const error = isRecord(value.error)
-    ? { code: stringValue(value.error.code), message: stringValue(value.error.message) }
-    : { code: "", message: "" }
+    ? { code: normalizeProfileErrorCode(stringValue(value.error.code)), message: stringValue(value.error.message) }
+    : { code: "" as const, message: "" }
   return {
     id: value.id,
     label: value.label,
@@ -170,13 +172,14 @@ export function parseRpcFailure(response: RpcFailureLike): ProfileErrorInfo {
   const source = errorObject ?? nested
 
   const data = isRecord(source?.data) ? source.data : undefined
-  let code =
+  const rawCode =
     nonEmptyString(data?.code) ??
     nonEmptyString(source?.code) ??
     (typeof source?.type === "string" && source.type.startsWith("rpc.") ? source.type : undefined)
   const status = typeof response.status === "number" ? response.status : 0
+  let code: ProfileErrorCode = normalizeProfileErrorCode(rawCode)
 
-  if (!code) {
+  if (!rawCode) {
     if (status === 0 || nonEmptyString(response.error)) code = "network_error"
     else if (status === 401) code = "unauthorized"
     else if (status === 403) code = "forbidden"

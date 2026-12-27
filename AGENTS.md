@@ -4,10 +4,10 @@
 
 Single-package OpenCode 2 plugin, TypeScript exported directly (no build step):
 
-- `.` (`src/index.ts`): server half; enumerates every OpenAI connection, resolves credentials, registers RPC `chatgpt-limits.get`.
-- `./tui` (`src/tui.tsx`): TUI home panel (`home.footer` prepended), session sidebar, dialog, `/gpt-limits`.
+- `.` (`src/index.ts`): server half; enumerates every OpenAI connection (`src/profiles.ts`), resolves credentials, registers RPC `chatgpt-limits.get`; parsing/http/classification/cache are split across `src/usage-parse.ts`, `src/http.ts`, `src/classify.ts`, `src/cache.ts`.
+- `./tui` (`src/tui.tsx`): TUI home panel (`home.footer` prepended), session sidebar, dialog, `/gpt-limits`; UI pieces live in `src/tui/`, polling in `src/limits-poller.ts`, RPC snapshot parsing in `src/snapshot.ts`.
 - `./rpc` (`src/rpc.ts`): shared RPC schema and types.
-- `./gui-experimental` (`gui/plugin.toml`): OpenCode Desktop GUI (`gui/init.ts`) — draft card, session-header pill, dialog, command; contract `1.22`, capability `server-rpc` only.
+- `./gui-experimental` (`gui/plugin.toml`): OpenCode Desktop GUI (`gui/init.ts`) — draft card (`gui/draft.ts`), session-header pill (`gui/pill.ts`), dialog (`gui/dialog.ts`), command; polling in `gui/poller.ts`; contract `1.22`, capability `server-rpc` only.
 
 ## Invariants
 
@@ -18,8 +18,8 @@ Single-package OpenCode 2 plugin, TypeScript exported directly (no build step):
 - `used_percent` is usage, not remaining; UI computes the remaining percent.
 - UI strings and README are Russian; tests assert exact Russian messages.
 - Keep GUI capabilities minimal (`server-rpc` only). Desktop talks to the plugin only through `Server.RpcAsync`.
-- Options are normalized per half: server in `src/service.ts`, TUI in `src/tui.tsx`, GUI in `gui/format.ts`. Keep affected halves and README in sync.
-- `gui/format.ts`, `gui/types.ts` and `gui/usage.ts` intentionally mirror `src/format.ts` / `src/rpc.ts` because the GUI half is loaded standalone.
+- Options are normalized per half: server in `src/options.ts` (re-exported from `src/service.ts`), TUI in `src/tui/options.ts`, GUI in `gui/format.ts`. Keep affected halves and README in sync.
+- `gui/format.ts`, `gui/types.ts` and `gui/usage.ts` intentionally mirror `src/format.ts` / `src/rpc.ts` because the GUI half is loaded standalone. `gui/poller.ts` mirrors `src/limits-poller.ts`; `test/contract.test.ts` guards shared formatting/parsing output and the plugin version sync.
 - There is no bundler or emit step; `tsc` is typecheck-only.
 
 ## Verification

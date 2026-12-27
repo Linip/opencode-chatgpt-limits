@@ -14,8 +14,8 @@ import type {
 } from "./types"
 
 export const CHATGPT_USAGE_LINK = "chatgpt.com/settings/usage"
-export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
 export const OPENAI_PROVIDER_ID = "openai"
+export const TITLEBAR_ICON = "chatgpt-limits:openai"
 
 export const DEFAULT_THRESHOLDS: MeterThresholds = {
   warningAt: 70,
@@ -152,6 +152,14 @@ export function resetRelative(countdownVerbose: string): string {
   if (countdownVerbose === "—") return ""
   if (countdownVerbose === "меньше минуты") return " · вот-вот"
   return ` · через ${countdownVerbose}`
+}
+
+export function profileCountLabel(count: number): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return `${count} профиль`
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} профиля`
+  return `${count} профилей`
 }
 
 function near(target: number, value: number): boolean {
@@ -303,6 +311,10 @@ export function kindLabel(kind: ProfileKind): string {
 export function profileTypeLabel(profile: Pick<ProfileSnapshot, "kind" | "plan">): string {
   if (profile.kind === "chatgpt") return planLabel(profile.plan) || "ChatGPT"
   return kindLabel(profile.kind)
+}
+
+export function latestFetchedAt(views: readonly Pick<ProfileView, "profile">[]): number {
+  return views.reduce((latest, view) => Math.max(latest, view.profile.fetchedAt), 0)
 }
 
 export function buildProfileView(

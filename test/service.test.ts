@@ -14,6 +14,10 @@ import {
 
 const NOW = 1_798_338_000_000
 
+async function flushAsync(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+}
+
 const USAGE_PAYLOAD = {
   plan_type: "team",
   rate_limit: {
@@ -397,7 +401,7 @@ describe("createLimitsService", () => {
     }
   })
 
-  test("deduplicates concurrent fetches, caches per profile and bypasses cache on fresh", async () => {
+  test("deduplicates concurrent non-fresh fetches and caches per profile", async () => {
     let now = 10_000
     let calls = 0
     let release: (() => void) | undefined
@@ -416,7 +420,9 @@ describe("createLimitsService", () => {
     )
 
     const first = service.get()
-    const second = service.get({ fresh: true })
+    const second = service.get()
+    await flushAsync()
+    expect(calls).toBe(1)
     release?.()
     const [a, b] = await Promise.all([first, second])
     expect(calls).toBe(1)
@@ -430,14 +436,205 @@ describe("createLimitsService", () => {
     now = 20_000
     await service.get()
     expect(calls).toBe(2)
+  })
+
+  test("fresh skips the TTL cache and waits for an older non-fresh in-flight request", async () => {
+    let now = 10_000
+    let calls = 0
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const service = createLimitsService(
+      baseOptions({
+        now: () => now,
+        fetch: async () => {
+          calls += 1
+          if (calls === 1) await gate
+          return jsonResponse(USAGE_PAYLOAD)
+        },
+      }),
+    )
+
+    const first = service.get()
+    const second = service.get({ fresh: true })
+    await flushAsync()
+    expect(calls).toBe(1)
+    // The fresh request waits for the older non-fresh request instead of joining it.
+    expect(calls).toBe(1)
+    release?.()
+    const [a, b] = await Promise.all([first, second])
+    expect(calls).toBe(2)
+    expect(a.profiles[0]!.windows[0]!.usedPercent).toBe(12)
+    expect(b.profiles[0]!.windows[0]!.usedPercent).toBe(12)
+
+    now = 15_000
+    await service.get()
+    expect(calls).toBe(2)
+
+    now = 20_000
+    await service.get()
+    expect(calls).toBe(3)
 
     now = 20_001
     await service.get({ fresh: true })
-    expect(calls).toBe(3)
+    expect(calls).toBe(4)
 
     service.clearCache()
     await service.get()
-    expect(calls).toBe(4)
+    expect(calls).toBe(5)
+  })
+
+  test("one caller's abort does not cancel a shared fetch, other waiters, or cached data", async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let calls = 0
+    let upstreamSignal: AbortSignal | undefined
+    const service = createLimitsService(
+      baseOptions({
+        now: () => 10_000,
+        fetch: async (_url, init) => {
+          calls += 1
+          upstreamSignal = init?.signal ?? undefined
+          await gate
+          return jsonResponse(USAGE_PAYLOAD)
+        },
+      }),
+    )
+
+    const controllerA = new AbortController()
+    const controllerB = new AbortController()
+    const requestA = service.get({}, controllerA.signal)
+    const requestB = service.get({}, controllerB.signal)
+    await flushAsync()
+    expect(calls).toBe(1)
+    expect(upstreamSignal?.aborted).toBe(false)
+
+    controllerA.abort()
+    const resultA = await requestA
+    expect(resultA.profiles[0]!.status).toBe("error")
+    expect(resultA.profiles[0]!.error.code).toBe("aborted")
+    // The other waiter still owns the upstream request.
+    expect(calls).toBe(1)
+    expect(upstreamSignal?.aborted).toBe(false)
+
+    release?.()
+    const resultB = await requestB
+    expect(resultB.profiles[0]!.status).toBe("ok")
+    expect(resultB.profiles[0]!.windows[0]!.usedPercent).toBe(12)
+
+    const cached = await service.get()
+    expect(cached.profiles[0]!.status).toBe("ok")
+    expect(calls).toBe(1)
+  })
+
+  test("aborts the upstream request only when every waiter has aborted", async () => {
+    let calls = 0
+    let upstreamSignal: AbortSignal | undefined
+    const service = createLimitsService(
+      baseOptions({
+        timeoutMs: 5_000,
+        fetch: async (_url, init) => {
+          calls += 1
+          upstreamSignal = init?.signal ?? undefined
+          return new Promise((resolve, reject) => {
+            const signal = init?.signal
+            if (!signal) return
+            signal.addEventListener(
+              "abort",
+              () => reject(signal.reason ?? new DOMException("Aborted", "AbortError")),
+              { once: true },
+            )
+          })
+        },
+      }),
+    )
+
+    const controllerA = new AbortController()
+    const controllerB = new AbortController()
+    const requestA = service.get({}, controllerA.signal)
+    const requestB = service.get({}, controllerB.signal)
+    await flushAsync()
+    expect(calls).toBe(1)
+    controllerA.abort()
+    controllerB.abort()
+    const [a, b] = await Promise.all([requestA, requestB])
+    expect(a.profiles[0]!.error.code).toBe("aborted")
+    expect(b.profiles[0]!.error.code).toBe("aborted")
+    expect(upstreamSignal?.aborted).toBe(true)
+  })
+
+  test("an aborted fresh request does not invalidate a still-valid cached entry", async () => {
+    let now = 10_000
+    let calls = 0
+    const service = createLimitsService(
+      baseOptions({
+        now: () => now,
+        timeoutMs: 5_000,
+        fetch: async (_url, init) => {
+          calls += 1
+          if (calls === 1) return jsonResponse(USAGE_PAYLOAD)
+          return new Promise((resolve, reject) => {
+            const signal = init?.signal
+            if (!signal) return
+            signal.addEventListener(
+              "abort",
+              () => reject(signal.reason ?? new DOMException("Aborted", "AbortError")),
+              { once: true },
+            )
+          })
+        },
+      }),
+    )
+
+    const initial = await service.get()
+    expect(initial.profiles[0]!.status).toBe("ok")
+    expect(calls).toBe(1)
+
+    now = 15_000
+    const controller = new AbortController()
+    const fresh = service.get({ fresh: true }, controller.signal)
+    await flushAsync()
+    expect(calls).toBe(2)
+    controller.abort()
+    const aborted = await fresh
+    expect(aborted.profiles[0]!.status).toBe("error")
+    expect(aborted.profiles[0]!.error.code).toBe("aborted")
+
+    const cached = await service.get()
+    expect(cached.profiles[0]!.status).toBe("ok")
+    expect(cached.profiles[0]!.windows[0]!.usedPercent).toBe(12)
+    expect(calls).toBe(2)
+  })
+
+  test("clearCache prevents an in-flight request from repopulating the cache", async () => {
+    let calls = 0
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const service = createLimitsService(
+      baseOptions({
+        fetch: async () => {
+          calls += 1
+          if (calls === 1) await gate
+          return jsonResponse(USAGE_PAYLOAD)
+        },
+      }),
+    )
+
+    const first = service.get()
+    await flushAsync()
+    expect(calls).toBe(1)
+    service.clearCache()
+    release?.()
+    expect((await first).profiles[0]!.status).toBe("ok")
+    expect(calls).toBe(1)
+
+    await service.get()
+    expect(calls).toBe(2)
   })
 
   test("resolves credentials on every real fetch so rotation is picked up", async () => {

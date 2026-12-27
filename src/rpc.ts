@@ -183,8 +183,37 @@ export interface CreditsInfo {
   overageLimitReached: boolean
 }
 
+export const PROFILE_ERROR_CODES = [
+  "",
+  "needs_auth",
+  "credential_unavailable",
+  "unauthorized",
+  "forbidden",
+  "http_error",
+  "timeout",
+  "network_error",
+  "invalid_response",
+  "aborted",
+  "internal",
+  "integration_unavailable",
+  "token_sharing",
+  "api_key",
+  "unsupported_credential",
+  "rpc_error",
+] as const
+
+export type ProfileErrorCode = (typeof PROFILE_ERROR_CODES)[number]
+
+export function normalizeProfileErrorCode(value: string | undefined): ProfileErrorCode {
+  const raw = value?.trim()
+  if (!raw) return ""
+  if (raw === "unavailable") return "internal"
+  if (raw.startsWith("rpc.")) return "rpc_error"
+  return (PROFILE_ERROR_CODES as readonly string[]).includes(raw) ? (raw as ProfileErrorCode) : "internal"
+}
+
 export interface ProfileErrorInfo {
-  code: string
+  code: ProfileErrorCode
   message: string
 }
 

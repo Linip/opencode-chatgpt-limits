@@ -347,6 +347,10 @@ export function profileTypeLabel(profile: Pick<ProfileSnapshot, "kind" | "plan">
   return kindLabel(profile.kind)
 }
 
+export function latestFetchedAt(views: readonly Pick<ProfileView, "profile">[]): number {
+  return views.reduce((latest, view) => Math.max(latest, view.profile.fetchedAt), 0)
+}
+
 export function buildProfileView(
   profile: ProfileSnapshot,
   now: number = Date.now(),
@@ -412,6 +416,14 @@ export function resetRelative(countdownVerbose: string): string {
   if (countdownVerbose === "—") return ""
   if (countdownVerbose === "меньше минуты") return " · вот-вот"
   return ` · через ${countdownVerbose}`
+}
+
+export function profileCountLabel(count: number): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) return `${count} профиль`
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} профиля`
+  return `${count} профилей`
 }
 
 export function normalizeThresholds(input: unknown): MeterThresholds {
