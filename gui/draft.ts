@@ -32,7 +32,7 @@ function draftMeter(item: WindowView): UiNode {
         truncate: true,
         shrink: true,
       }),
-      ui.text(item.percentText, {
+      ui.text(item.remainingText, {
         size: 12,
         weight: "semibold",
         color: toneToken(item.tone),
@@ -41,19 +41,23 @@ function draftMeter(item: WindowView): UiNode {
       }),
     ]),
     ui.progressBar({
-      value: item.percent,
+      value: item.remaining,
       max: 100,
       tone: progressTone(item.tone),
       height: 4,
-      label: `${item.label}: использовано ${item.percentText}${item.limited ? ", лимит исчерпан" : ""}`,
+      label: `${item.label}: осталось ${item.remainingText}${item.limited ? ", лимит исчерпан" : ""}`,
     }),
-    ui.row({ w: "full", justify: "between", align: "center", gap: 6 }, [
-      ui.text(item.limited ? "лимит исчерпан" : `осталось ${item.remainingText}`, {
-        size: 11,
-        color: item.limited ? toneToken(item.tone) : "text-weak",
-        weight: item.limited ? "medium" : "regular",
-        noWrap: true,
-      }),
+    ui.row({ w: "full", justify: item.limited ? "between" : "end", align: "center", gap: 6 }, [
+      ...(item.limited
+        ? [
+            ui.text("лимит исчерпан", {
+              size: 11,
+              color: toneToken(item.tone),
+              weight: "medium",
+              noWrap: true,
+            }),
+          ]
+        : []),
       ui.text(draftResetLabel(item), {
         size: 11,
         color: "text-weaker",

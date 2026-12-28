@@ -57,8 +57,8 @@ function HomeProfileRow(props: { readonly view: ProfileView }) {
               return (
                 <box flexDirection="row" columnGap={1}>
                   <text fg={context.theme.text.muted}>{window.shortLabel}</text>
-                  <text fg={color()}>{progressBar(window.percent, SIDEBAR_BAR_WIDTH)}</text>
-                  <text fg={color()}>{window.percentText}</text>
+                  <text fg={color()}>{progressBar(window.remaining, SIDEBAR_BAR_WIDTH)}</text>
+                  <text fg={color()}>{window.remainingText}</text>
                   <text fg={context.theme.text.muted}>{`· ${window.countdownCompact}`}</text>
                 </box>
               )
